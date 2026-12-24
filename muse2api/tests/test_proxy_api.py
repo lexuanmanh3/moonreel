@@ -160,6 +160,44 @@ class ProxyTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.acc["proxy"]["last_muse_test"], result)
             self.assertIsNone(engine.tunnel)
 
+    async def test_muse_test_wakes_vm_before_page_and_logs_reason(self):
+        app = self.api
+        engine = app.engine
+        await self.save()
+        steps = []
+        wake_status = 200
+
+        def respond(session, method, url, **kwargs):
+            steps.append(url.removeprefix("https://muse.ai"))
+            return SimpleNamespace(status_code=wake_status if url.endswith("/wake") else 200, cookies=[],
+                                   json=lambda: {"status": "assigned", "vm_id": "abc", "vm_state": "UNKNOWN"})
+
+        with patch("requests.Session.request", new=respond), patch.object(engine, "start"), \
+                patch.object(engine, "ensure_page", side_effect=lambda *a, **k: steps.append("page")):
+            with self.assertLogs("muse2api", "INFO") as logs:
+                self.assertTrue((await self.client.post(self.url + "/test-muse")).json()["ok"])
+            self.assertEqual(steps, ["/", "/api/session", "/api/hatch/vm/wake", "page"])
+            self.assertIn("code=ok", "\n".join(logs.output))
+            for wake_status, code in [(401, "cookie"), (429, "access")]:
+                with self.assertLogs("muse2api", "WARNING") as logs:
+                    result = (await self.client.post(self.url + "/test-muse")).json()
+                self.assertEqual(result["code"], code)
+                text = "\n".join(logs.output)
+                self.assertIn(f"code={code}", text)
+                self.assertIn(f"HTTP {wake_status}", text)
+                self.assertNotIn("private-", text)
+            self.assertEqual(steps.count("page"), 1)
+
+    async def test_keepalive_reports_code(self):
+        app = self.api
+        await self.save()
+        for error, code in [(app.MuseAuthError("x"), "cookie"), (app.MuseConnectionError("access", "x"), "access"),
+                            (ValueError("private-cookie"), "ValueError")]:
+            with patch.object(app.engine, "renew_session_http", side_effect=error):
+                self.assertEqual(app._probe_account_sync(self.acc["id"])["code"], code)
+        with app.ACCOUNT_POOL.manage(self.acc["id"]):
+            self.assertEqual(app._probe_account_sync(self.acc["id"])["code"], "http_409")
+
     async def test_generation_uses_single_route_and_no_plain_tab(self):
         app = self.api
         engine = app.engine
