@@ -1,0 +1,30 @@
+﻿MOONREEL TRÊN MÁY WINDOWS
+=========================
+
+MỞ
+1. Bấm đúp 1-MO-MOONREEL. Đợi khoảng 10 giây đến 1 phút.
+2. Trình duyệt tự mở http://localhost:3100
+   Muốn tiếng Việt thì bấm VI ở góc dưới bên trái.
+
+TẮT
+Bấm đúp 3-TAT-MOONREEL. Video và dữ liệu vẫn được giữ.
+Nên tắt khi không dùng, để máy nhẹ hơn.
+
+KẾT NỐI MUSE QUA PROXY
+1. Mở 2-KET-NOI-MUSE.cmd. Trong Quản lý Proxy, chọn hồ sơ hiện có hoặc bấm Thêm hồ sơ mới. Chưa cần Cookie.
+2. Nếu dùng S9Proxy, chọn SOCKS5 và nhập địa chỉ, cổng đã được cấp trên máy. Chọn Bật proxy rồi Lưu proxy.
+3. Bấm Test proxy. Chỉ tiếp tục khi đã xác minh đúng IP đầu ra. Nếu proxy đóng kết nối, kiểm tra dịch vụ proxy trước.
+4. Bấm Mở Chrome đăng nhập. Chrome dùng hồ sơ tạm riêng, kiểm tra lại IP rồi mới mở Muse. Nếu IP thay đổi, cửa sổ sẽ dừng. Quay lại Test proxy để kiểm tra.
+5. Tự đăng nhập vào tài khoản được phép sử dụng trong cửa sổ vừa mở. Giữ trang Muse mở, quay về trang quản trị và bấm Lưu phiên trong 10 phút. Chỉ khi Muse xác nhận phiên hợp lệ, hệ thống mới lưu Cookie của Muse. Hủy hoặc đóng cửa sổ để giữ nguyên phiên cũ.
+6. Bấm Test kết nối Muse để kiểm tra HTTPS, Cookie và giao diện. Bước này không tạo nội dung. Nếu Muse giới hạn truy cập, hãy dừng và kiểm tra quyền sử dụng dịch vụ.
+
+Tắt hoặc xóa proxy sẽ tạm dừng tài khoản. Các tác vụ không tự chuyển sang IP trực tiếp. Chrome cá nhân và các chương trình khác trên máy vẫn dùng cấu hình mạng riêng.
+
+ĐỪNG GỬI CHO AI
+- Ảnh chụp trang quản lý Muse
+- File .env
+- Thư mục C:\moonreel\du-lieu
+
+KHI BỊ LỖI
+Tắt bằng 3-TAT-MOONREEL rồi mở lại.
+Nếu vẫn lỗi, xem nhật ký trong C:\moonreel\du-lieu\nhat-ky

@@ -1,0 +1,16 @@
+du-lieu/
+backup-*/
+analyzer-venv/
+pg-goi/
+__pycache__/
+node_modules/
+.next/
+*.zip
+*.log
+.env
+.env.*
+!.env.example
+BAN-GIAO-PROXY.md
+*cookie*
+*.db
+*.sqlite*

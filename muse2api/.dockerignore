@@ -1,0 +1,12 @@
+*
+!*.py
+!admin.html
+!requirements.txt
+!version.json
+!deploy/
+!extension/
+!tools/
+**/__pycache__/
+**/*.pyc
+**/.env
+**/*.log
