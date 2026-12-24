@@ -21,6 +21,7 @@ import subprocess
 import threading
 import time
 import uuid
+from http.cookiejar import http2time
 
 from cdp import CDP, http_json
 import requests
@@ -57,6 +58,29 @@ def check_muse_status(status: int, endpoint: str):
         raise MuseConnectionError("access", f"Muse giới hạn truy cập ({endpoint} HTTP {status}).")
     if not 200 <= status < 300:
         raise MuseConnectionError("network", f"Muse trả về lỗi tại {endpoint} (HTTP {status}).")
+
+
+def deleted_cookies(response) -> set[str]:
+    """Names a response expires. requests drops these from response.cookies, so read the raw headers."""
+    headers = getattr(getattr(response, "raw", None), "headers", None)
+    names = set()
+    for line in (headers.getlist("Set-Cookie") if hasattr(headers, "getlist") else []):
+        pair, *attrs = line.split(";")
+        name, _, value = pair.partition("=")
+        fields = {k.strip().lower(): v.strip()
+                  for k, _, v in (attr.partition("=") for attr in attrs)}
+        expired = not value.strip()
+        if "max-age" in fields:  # Max-Age takes precedence over Expires
+            try:
+                expired = expired or int(fields["max-age"]) <= 0
+            except ValueError:
+                pass
+        elif "expires" in fields:
+            when = http2time(fields["expires"])
+            expired = expired or (when is not None and when <= time.time())
+        if expired:
+            names.add(name.strip())
+    return names
 
 
 class MuseEngine:
@@ -348,6 +372,10 @@ class MuseEngine:
             raise MuseConnectionError("session", "Muse không trả về dữ liệu phiên hợp lệ.") from None
         if not isinstance(sj, dict) or sj.get("status") != "assigned":
             raise MuseConnectionError("session", "Muse chưa xác nhận tài khoản và không gian làm việc.")
+        # An assigned session proves the login is valid: never drop its essential cookies.
+        for name in deleted_cookies(r).difference(ESSENTIAL_COOKIES):
+            cur_cookies.pop(name, None)
+            cur_exp.pop(name, None)
         for c in r.cookies:
             if c.value:
                 cur_cookies[c.name] = c.value
@@ -441,6 +469,7 @@ class MuseEngine:
     def _wait_ws_ready(self, page: CDP, timeout: float = 15.0) -> bool:
         """等待 muse.ai 页面完成 React hydration 且不再处于 Connecting... 状态。"""
         deadline = time.time() + timeout
+        st = None
         while time.time() < deadline:
             self.check_route()
             try:
@@ -460,6 +489,7 @@ class MuseEngine:
             except Exception:
                 pass
             time.sleep(0.08)
+        log.warning("Giao diện Muse chưa sẵn sàng sau %.0f giây (trạng thái: %s)", timeout, st)
         return False
 
     def reset_thread(self, for_chat: bool = False):

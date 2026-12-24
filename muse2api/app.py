@@ -300,6 +300,15 @@ def auth(authorization: str | None = Header(default=None)):
 
 # ------------------------- 请求模型 -------------------------
 
+def _error_code(exc: Exception) -> str:
+    """Loggable reason: never the text of an unexpected exception, which may hold URLs or cookies."""
+    if isinstance(exc, MuseAuthError):
+        return "cookie"
+    if isinstance(exc, HTTPException):
+        return f"http_{exc.status_code}"
+    return str(getattr(exc, "code", None) or type(exc).__name__)
+
+
 def _renew_and_persist(acc_id: str, wake_vm: bool = True, force: bool = False) -> dict | None:
     """调用 /api/session 续签账号 cookie 并写回 store，返回最新账号 dict。
     近期（10分钟内）已续签且状态正常的账号直接复用，避免每次请求阻塞 2~3 秒 HTTP 往返。"""
@@ -325,10 +334,12 @@ def _renew_and_persist(acc_id: str, wake_vm: bool = True, force: bool = False) -
                                  synced_at=int(now))
             store.touch_keepalive(acc_id, True, f"会话正常 (VM: {res.get('vm_state') or 'RUNNING'})")
     except MuseAuthError as exc:
+        log.warning("Gia hạn phiên tài khoản %s thất bại: code=cookie, %s", acc_id, exc)
         store.mark(acc_id, False, str(exc))
         raise
     except Exception as exc:
         if engine.tunnel:
+            log.warning("Gia hạn phiên tài khoản %s thất bại: code=%s", acc_id, _error_code(exc))
             raise
         log.warning("HTTP 预续签账号 %s 异常: %s", acc_id, exc)
     return store.get_account(acc_id)
@@ -1878,7 +1889,8 @@ def _test_muse(acc):
     if not acc.get("cookies"):
         raise MuseAuthError("Tài khoản chưa có Cookie Muse.")
     aid = acc["id"]
-    current = _renew_and_persist(aid, wake_vm=False, force=True)
+    # ensure_page skips its own renewal right after this one, so the VM must be woken here.
+    current = _renew_and_persist(aid, wake_vm=True, force=True)
     if not GEN_LOCK.acquire(blocking=False):
         raise MuseConnectionError("busy", "Chromium đang bận. Vui lòng thử lại sau.")
     try:
@@ -1916,6 +1928,10 @@ def _proxy_test(aid: str, *, muse: bool):
             result = {"ok": False, "code": "browser" if muse else "network",
                       "message": "Không xác nhận được kết nối. Kiểm tra dịch vụ và thử lại."}
         result.update(latency_ms=round((time.monotonic() - start) * 1000), checked_at=int(time.time()))
+        log.log(logging.INFO if result["ok"] else logging.WARNING,
+                "%s tài khoản %s: ok=%s code=%s (%d ms)%s",
+                "Test kết nối Muse" if muse else "Test proxy", aid, result["ok"], result["code"],
+                result["latency_ms"], "" if result["ok"] else f" - {result['message']}")
         key = "last_muse_test" if muse else "last_test"
         store.set_proxy(aid, {**proxy, key: result})
         return result
@@ -2335,7 +2351,8 @@ def _probe_account_sync(aid: str, check_quota: bool = False) -> dict:
             return _probe_account_locked(aid, acc, check_quota)
     except (HTTPException, ProxyError, MuseConnectionError, MuseAuthError) as exc:
         message = exc.detail if isinstance(exc, HTTPException) else str(exc)
-        return {"ok": False, "id": aid, "label": acc.get("label", aid), "error": message}
+        return {"ok": False, "id": aid, "label": acc.get("label", aid), "error": message,
+                "code": _error_code(exc)}
 
 
 def _probe_account_locked(aid: str, acc: dict, check_quota: bool):
@@ -2374,10 +2391,12 @@ def _probe_account_locked(aid: str, acc: dict, check_quota: bool):
         }
     except MuseAuthError as exc:
         store.touch_keepalive(aid, False, f"保活认证失败: {str(exc)[:200]}")
-        return {"ok": False, "id": aid, "label": acc.get("label", aid), "error": str(exc)}
+        return {"ok": False, "id": aid, "label": acc.get("label", aid), "error": str(exc),
+                "code": _error_code(exc)}
     except Exception as exc:  # noqa: BLE001
         store.touch_keepalive(aid, None, f"保活未确认（保留账号状态）: {str(exc)[:200]}")
-        return {"ok": False, "id": aid, "label": acc.get("label", aid), "error": str(exc)}
+        return {"ok": False, "id": aid, "label": acc.get("label", aid), "error": str(exc),
+                "code": _error_code(exc)}
 
 
 async def run_keepalive_all(force: bool = False) -> dict:
@@ -2416,7 +2435,8 @@ async def run_keepalive_all(force: bool = False) -> dict:
                 log.info("【自动保活】正在为账号 %s (%s) 执行静默续期与 VM 唤醒...", label, aid)
                 res = await asyncio.to_thread(_probe_account_sync, aid, False)
                 results.append(res)
-                log.info("【自动保活】账号 %s 执行结果: ok=%s expires_at=%s", label, res.get("ok"), res.get("expires_at"))
+                log.info("【自动保活】账号 %s 执行结果: ok=%s expires_at=%s code=%s",
+                         label, res.get("ok"), res.get("expires_at"), res.get("code") or "ok")
                 await asyncio.sleep(0.5)
 
             summary = {
